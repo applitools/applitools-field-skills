@@ -18,6 +18,12 @@
       "source": "./applitools-figma-fidelity",
       "version": "0.1.0",
       "description": "Use when Figma designs and the coded UI (live pages or component stories) differ and need to be brought back into agreement, when an Applitools Eyes test that uses a Figma frame as its baseline is Unresolved, or when asked to find, measure, validate, fix, auto heal or report Figma-vs-code design drift (\"auto heal figma\", \"heal the figma drift\") with the Applitools Eyes MCP and the Figma MCP, in either direction (code conforms to Figma, or Figma conforms to code). Works on any web stack, including an Optimizely site (CMS 12 / Commerce on PaaS or DXP, CMS 11, or SaaS CMS with a headless frontend; Razor views and blocks, Vue or React apps, SCSS): \"does our Optimizely site still match Figma\", \"heal the Razor block drift\"."
+    },
+    {
+      "name": "applitools-figma-test",
+      "source": "./applitools-figma-test",
+      "version": "0.1.0",
+      "description": "Use when asked to create Playwright tests that compare a live site or app to its Figma design with Applitools Eyes, given a Figma file URL (not individual screens) — \"test my site against Figma\", \"set up Figma baselines\", \"add a Figma check for these pages\". Writes one self-contained spec that pulls each frame from Figma at run time (no exported images, no upload step). For fixing the drift a run finds, use applitools-figma-fidelity."
     }
   ]
 }

@@ -10,7 +10,7 @@
     {
       "name": "applitools-autonomous-sync",
       "source": "./applitools-autonomous-sync",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "description": "Use when asked to import, port, copy, or convert an Applitools Autonomous test (custom flow, NLP steps, a URL-list test of pages, an autonomous.applitools.com editor URL or test id) into Playwright code, eyes.run() sentences, or a repo spec file — or to sync, resync, diff, or update an existing port after the Autonomous test was edited (stale spec, drift, \"what changed\"), or to list which Autonomous tests exist or are already ported — or to push a spec (or a test plan turned into a spec) to Autonomous as a NEW test, or to port, create or call reusable flows (\"run a test from a test\", call program steps)."
     },
     {

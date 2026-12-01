@@ -20,7 +20,19 @@
 
 const VALUE_FIRST = /^\s*(?:type|enter)\s+(?:secret\s+)?"[^"]*"\s+in(?:to)?\s+/i; // Type "<value>" in "<field>"
 const SELECT_FIRST = /^\s*(?:select|choose)\s+"[^"]*"\s+(?:in|from)\s+/i;          // Select "<value>" in "<field>"
-const SKIP = /^\s*(?:set\b|save\b|[a-z_][\w]*\s*=|go to|navigate|browse to|wait\s+\d|execute javascript|evaluate js|run\s+"|call\s|refresh|reload|press\s|go back|go forward|switch to|close the current|upload file|accept the alert|dismiss the alert)/i;
+// Steps that look up no element text on the page. Verbs from the Autonomous user-actions doc (read 2026-12-01):
+// a wait/pause/delay with no quoted text, file steps (the quoted text is a file name), pre-step set-up and cancel
+// (a pre-step runs before later steps, so a count now says nothing), flow calls, tabs, keys, PDF pages, refresh, alerts.
+const SKIP = new RegExp('^\\s*(?:' + [
+  'set\\b', 'save\\b', '[a-z_][\\w]*\\s*=',
+  'go to', 'navigate', 'browse to', 'jump to', 'switch to', 'change to', 'close the current', 'go back', 'go forward',
+  '(?:soft |hard )?refresh', 'reload', '(?:press|hit)\\s',
+  '(?:wait|pause|delay)\\b(?![^"]*")',
+  'execute javascript', 'evaluate js', 'run\\s+"', 'call\\s', 'execute all the steps',
+  '(?:upload|attach|select|choose|add|import|pick) file\\b',
+  'before each step', 'pre-?step', 'activate a pre-?step', 'cancel the pre-?step', "don'?t do anything before", 'do not do anything before', 'do nothing before',
+  'accept the alert', 'dismiss the alert', 'close the alert',
+].join('|') + ')', 'i');
 
 /** The texts a step looks up on the page, with {variables} resolved from `vars`. Pure; unit-tested. */
 export function stepTargets(instruction, vars = {}) {

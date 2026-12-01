@@ -530,6 +530,7 @@ const sim = (x, y) => {
   const inter = [...a].filter((w) => b.has(w)).length;
   return inter / (a.size + b.size - inter || 1);
 };
+const serverNamed = (name) => new RegExp(`^${String(def.resource.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} - Step \\d+$`).test(name.trim());
 const rows = [];
 for (let k = 0; k < ops.length;) {
   if (ops[k].op === 'same') { rows.push(ops[k++]); continue; }
@@ -542,7 +543,12 @@ for (let k = 0; k < ops.length;) {
   // checkpoint on save), so same selector + same match level pairs even with no name overlap.
   const sameRegion = (a, b) => a.kind === 'check' && b.kind === 'check' && a.region && a.region === b.region &&
     (b.match === undefined || b.match === a.match);
-  const w = (x, y) => (as[x].kind !== ss[y].kind ? 0 : sameRegion(as[x], ss[y]) ? Math.max(1, sim(as[x].text, ss[y].text)) : sim(as[x].text, ss[y].text));
+  // A saved checkpoint still carrying the server's "<test name> - Step <n>" name says nothing about
+  // which spec checkpoint it is (a push inserts "Probe: x", the save renames it): pair it by
+  // position with a spec checkpoint in the same unmatched run, so the next push updates or skips
+  // it instead of inserting it again.
+  const w = (x, y) => (as[x].kind !== ss[y].kind ? 0 : sameRegion(as[x], ss[y]) ? Math.max(1, sim(as[x].text, ss[y].text))
+    : as[x].kind === 'check' && serverNamed(as[x].text) ? Math.max(0.5, sim(as[x].text, ss[y].text)) : sim(as[x].text, ss[y].text));
   const P = Array.from({ length: as.length + 1 }, () => new Array(ss.length + 1).fill(0));
   for (let x = as.length - 1; x >= 0; x--) for (let y = ss.length - 1; y >= 0; y--) {
     const pair = w(x, y) >= 0.4 ? w(x, y) + P[x + 1][y + 1] : -1;
@@ -637,6 +643,23 @@ function helperKey(text) {
   }
 }
 
+// Autonomous renames every checkpoint to "<test name> - Step <n>" on each save, so a checkpoint
+// row that differs by name only is never a real edit: retag its spec line with the saved name.
+// Done before any push, so a push neither re-sends a name the server overwrites nor loses the tag.
+const renamed = rows.filter((r) => r.op === 'changed' && r.a.kind === 'check' && (r.s.marked ||
+  ((r.s.match === undefined || r.s.match === r.a.match) && (!r.s.fullyKnown || r.s.fully === r.a.fully) && r.s.region === r.a.region)));
+const tagLine = (at, name) => {
+  const L = Number(at.slice(1)) - 1;
+  srcLines[L] = /\/\/\s*autonomous:.*$/.test(srcLines[L])
+    ? srcLines[L].replace(/\/\/\s*autonomous:.*$/, `// autonomous: ${name}`)
+    : `${srcLines[L]} // autonomous: ${name}`;
+};
+if (renamed.length && !/\.json$/i.test(target) && !create) {
+  for (const r of renamed) tagLine(r.s.at, r.a.text);
+  fs.writeFileSync(specPath, srcLines.join('\n'));
+  console.log(`retagged ${renamed.length} checkpoint(s) with the names Autonomous gave them (${renamed.map((r) => r.s.at).join(', ')})`);
+}
+
 // ---- Push (spec -> Autonomous) --------------------------------------------------------
 // The spec wins for: ~ changed rows (instruction / page / checkpoint match level) and -S
 // rows (inserted after the step before them). +A rows are kept unless --delete (never a step of a saved if/else or an UNKNOWN type; an insert inside an if/else refuses the push). Marked
@@ -694,7 +717,7 @@ if (push) {
   const flowStep = (st, sp) => Object.assign(st, { type: 'nlp', subtype: 'call program', instruction: `run "${sp.text}"`,
     props: { ...(st.props ?? {}), testsuite_def_id: flowIds.get(sp.text) ?? st.props?.testsuite_def_id,
       run_initial_navigation: sp.opts.includes('navigation'), run_visual_assertions: sp.opts.includes('visual'), run_non_visual_assertions: sp.opts.includes('assertions') } });
-  const out = [], notes = [], blocked = [];
+  const out = [], notes = [], blocked = [], newChecks = [];
   if (flowLead) out.push(d.steps[0]); // the flow test's own openpage, never in the spec function
   if (create && openUrl) { out.push({ id: crypto.randomUUID(), type: 'openpage', page: openUrl, instruction: `navigate to "${openUrl}"` }); notes.push(`insert at 1: openpage  ${openUrl} (--open)`); }
   let last = -1; // index of the saved step most recently kept in `out`
@@ -711,6 +734,7 @@ if (push) {
     else if (r.op === 'changed') {
       const st = structuredClone(orig(r.a));
       if (r.s.marked) { out.push(st); notes.push(`skip ${r.a.at}: ${r.s.at} is marked, a deliberate difference`); continue; }
+      if (renamed.includes(r)) { out.push(st); notes.push(`skip ${r.a.at}: ${r.s.at} differs by checkpoint name only (Autonomous renames checkpoints on save)`); continue; }
       if (r.a.kind === 'nlp') st.instruction = r.s.text;
       else if (r.a.kind === 'flow') flowStep(st, r.s);
       else if (r.a.kind === 'open') { st.page = r.s.text; st.instruction = `navigate to "${r.s.text}"`; }
@@ -732,6 +756,7 @@ if (push) {
         : { id: crypto.randomUUID(), type: 'nlp', instruction: r.s.text };
       const role = st.condition_type ? ` (${st.condition_type}-step)` : st.props?.parent_step_id ? ` (branch of step ${out.findIndex((x) => x.id === st.props.parent_step_id) + 1})` : '';
       out.push(st); notes.push(`insert at ${out.length}: ${fmt(r.s)}${role}`);
+      if (st.type === 'checkpoint') newChecks.push({ at: r.s.at, id: st.id, pos: out.length - 1 });
     }
   }
   console.log(`\n# ${create ? `create "${newName}"` : 'push'} plan (${apply ? 'APPLY' : 'dry run; add --apply to write'})`);
@@ -772,25 +797,21 @@ if (push) {
     console.log(`//   id ${saved.metadata.id}`);
     console.log(`//   ${server}/applications/${appId}/tests/edit/${saved.metadata.id}${acct ? `?accountId=${acct}` : ''}`);
   } else {
-    if (recorded) fs.writeFileSync(specPath, withVersion(v));
+    // The save renamed every checkpoint it inserted: tag those spec lines now (by step id, else by
+    // position), or the next push would not recognise them and insert them again.
+    const savedSteps = saved.resource?.data?.steps ?? [];
+    const tagged = [];
+    for (const c of newChecks) {
+      const st = savedSteps.find((x) => x.id === c.id) ?? (savedSteps[c.pos]?.type === 'checkpoint' ? savedSteps[c.pos] : null);
+      if (st?.type === 'checkpoint' && st.name) { tagLine(c.at, st.name); tagged.push(c.at); }
+    }
+    if (recorded || tagged.length) fs.writeFileSync(specPath, recorded ? withVersion(v) : srcLines.join('\n'));
     console.log(`pushed: Autonomous is now version ${v}${recorded ? `; ${specPath} header set to version ${v}` : ' (spec has no version header to update)'}`);
+    if (tagged.length) console.log(`tagged ${tagged.length} inserted checkpoint(s) with the names Autonomous gave them (${tagged.join(', ')})`);
+    if (tagged.length < newChecks.length) console.log('Some inserted checkpoints were not found in the saved test: re-run this diff and it retags them.');
   }
-  console.log('Autonomous renames every checkpoint to "<test name> - Step <n>": re-run this diff and it retags them.');
+  if (create) console.log('Autonomous renames every checkpoint to "<test name> - Step <n>": after pasting the header, re-run this diff and it retags them.');
   process.exit(0);
-}
-// Autonomous renames every checkpoint to "<test name> - Step <n>" on each save, so a checkpoint
-// row that differs by name only is never a real edit: retag its spec line with the saved name.
-const renamed = rows.filter((r) => r.op === 'changed' && r.a.kind === 'check' && (r.s.marked ||
-  ((r.s.match === undefined || r.s.match === r.a.match) && (!r.s.fullyKnown || r.s.fully === r.a.fully) && r.s.region === r.a.region)));
-if (renamed.length && !/\.json$/i.test(target)) {
-  for (const r of renamed) {
-    const L = Number(r.s.at.slice(1)) - 1;
-    srcLines[L] = /\/\/\s*autonomous:.*$/.test(srcLines[L])
-      ? srcLines[L].replace(/\/\/\s*autonomous:.*$/, `// autonomous: ${r.a.text}`)
-      : `${srcLines[L]} // autonomous: ${r.a.text}`;
-  }
-  fs.writeFileSync(specPath, srcLines.join('\n'));
-  console.log(`retagged ${renamed.length} checkpoint(s) with the names Autonomous gave them (${renamed.map((r) => r.s.at).join(', ')})`);
 }
 // Only the version moved (saved without step changes): bring the header up to date.
 if (stale && drift === renamed.length && !/\.json$/i.test(target)) {

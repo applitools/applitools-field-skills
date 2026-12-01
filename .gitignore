@@ -1,0 +1,4 @@
+# Your keys and installed packages stay out of git.
+node_modules/
+.env
+.env.*

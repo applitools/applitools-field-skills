@@ -612,6 +612,13 @@ const drift = counts.changed + counts.auto + counts.spec + unsupported.length;
 const stale = recorded && recorded !== String(def.metadata.version);
 console.log(`\n${counts.same} same, ${counts.changed} changed, ${counts.auto} only in Autonomous, ${counts.spec} only in spec` +
   (stale ? `; header version ${recorded} != ${def.metadata.version}` : ''));
+// A copy is current when its version (`autonomous-js vN` on the header line) and its code match the
+// skill's; the rest of the header line is a comment whose wording may change between installs.
+function helperKey(text) {
+  const [first, ...rest] = text.replace(/\r\n/g, '\n').split('\n');
+  return `${first.match(/^\/\/ autonomous-js v\d+/)?.[0] ?? first}\n${rest.join('\n')}`;
+}
+
 // The spec's copy of autonomous-js.mjs (imported relatively) must equal the skill's, or the
 // spec sends a different string than this diff computes. A warning only: the diff is still right.
 {
@@ -626,7 +633,7 @@ console.log(`\n${counts.same} same, ${counts.changed} changed, ${counts.auto} on
     const isCopy = path.basename(copy) === 'autonomous-js.mjs'
       || (fs.existsSync(copy) && fs.readFileSync(copy, 'utf8').startsWith('// autonomous-js v'));
     if (!isCopy) { /* a module that re-exports js: not checked */ } else if (!fs.existsSync(copy)) console.log(`! ${imp[2]} (imported for js()) is missing; copy it: cp ${rel(skillJs)} ${rel(copy)}`);
-    else if (fs.readFileSync(copy, 'utf8') !== fs.readFileSync(skillJs, 'utf8')) console.log(`! ${imp[2]} differs from the skill's autonomous-js.mjs; copy it again: cp ${rel(skillJs)} ${rel(copy)}`);
+    else if (helperKey(fs.readFileSync(copy, 'utf8')) !== helperKey(fs.readFileSync(skillJs, 'utf8'))) console.log(`! ${imp[2]} differs from the skill's autonomous-js.mjs; copy it again: cp ${rel(skillJs)} ${rel(copy)}`);
   }
 }
 

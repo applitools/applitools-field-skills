@@ -648,11 +648,14 @@ function helperKey(text) {
 // Done before any push, so a push neither re-sends a name the server overwrites nor loses the tag.
 const renamed = rows.filter((r) => r.op === 'changed' && r.a.kind === 'check' && (r.s.marked ||
   ((r.s.match === undefined || r.s.match === r.a.match) && (!r.s.fullyKnown || r.s.fully === r.a.fully) && r.s.region === r.a.region)));
+// The name comes from the server: fold any line break into a space, so it cannot end the comment
+// and put code on the next line, and insert it with a replacer so `$&`/`$1` in it stay literal.
 const tagLine = (at, name) => {
   const L = Number(at.slice(1)) - 1;
+  const tag = `// autonomous: ${String(name).replace(/[\r\n\u2028\u2029]+/g, ' ')}`;
   srcLines[L] = /\/\/\s*autonomous:.*$/.test(srcLines[L])
-    ? srcLines[L].replace(/\/\/\s*autonomous:.*$/, `// autonomous: ${name}`)
-    : `${srcLines[L]} // autonomous: ${name}`;
+    ? srcLines[L].replace(/\/\/\s*autonomous:.*$/, () => tag)
+    : `${srcLines[L]} ${tag}`;
 };
 if (renamed.length && !/\.json$/i.test(target) && !create) {
   for (const r of renamed) tagLine(r.s.at, r.a.text);

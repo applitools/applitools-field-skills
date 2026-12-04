@@ -32,6 +32,7 @@ The scripts can also run alone:
     node scripts/diff-autonomous-test.mjs  "<editor URL | test id>" tests/my.spec.js
     node scripts/export-autonomous-app.mjs "<application URL | app id>" [--out autonomous] [--history] [--check]
     node scripts/run-autonomous-test.mjs  "<editor URL | test id>"      # or --result "<results URL | run id>"
+    node scripts/check-setup.mjs                                        # key (env var, else ./.env), .env guard, local runs
 
 `scripts/autonomous-js.mjs` is not a command: specs import a copy of it for `js('<label>', \`code\`)`,
 a labelled JavaScript step (SKILL.md §3).

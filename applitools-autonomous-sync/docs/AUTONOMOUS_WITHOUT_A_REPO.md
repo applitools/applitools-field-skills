@@ -54,9 +54,9 @@ rules set, so a fresh setup may ask for more approvals.
    APPLITOOLS_API_KEY=<your key>
    ```
 
-   Never paste the key into the chat. The skill's scripts read `./.env` themselves. Playwright
-   does not (see Daily use step 3). If your shell already exports `APPLITOOLS_API_KEY`, that
-   value wins over the file.
+   Or, if your shell already exports `APPLITOOLS_API_KEY`, skip the file: the skill's scripts use
+   the environment variable first and fall back to `./.env`. Never paste the key into the chat.
+   Playwright does not read `.env` (see Daily use step 3).
 5. Stop Claude from reading the key file. Add a `permissions` entry to `.claude/settings.json`
    in the folder (the step 3 install already created the file; keep what it wrote):
 
@@ -85,6 +85,11 @@ rules set, so a fresh setup may ask for more approvals.
 
    The spec imports `@applitools/eyes-playwright/fixture`, so `@playwright/test` alone is not
    enough (measured: `Cannot find module '@applitools/eyes-playwright/fixture'`).
+
+7. Ask Claude to **"check my Autonomous setup"**. It runs the skill's setup check and shows:
+   where the key was found (environment variable or `./.env`) and that the Autonomous API
+   accepted it, whether the `Read(./.env)` rule from step 5 is in place, and whether local runs
+   (step 6) are set up. The key itself is never printed.
 
 ## Permissions
 

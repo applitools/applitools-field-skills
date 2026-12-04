@@ -1,6 +1,6 @@
 # Element probe for Autonomous
 
-`probe-lib.js` and `REFERENCE.md` are pinned copies of the custom-actions library release named in `SOURCE.json`; never edit them here. The links inside `REFERENCE.md` (`../custom-actions.js`, `GUIDE.md`, `../README.md`) point into that library's own release and are not part of this skill: `probe-lib.js` is `custom-actions.js`.
+`probe-lib.js` and `REFERENCE.md` are pinned copies of the custom-actions library release named in `SOURCE.json`; never edit them here. In `REFERENCE.md`, `custom-actions.js` is `probe-lib.js`; the guide and README quickstart it mentions belong to the library's own release, not this skill (set-up for this skill is in SKILL.md).
 
 Find a hard-to-target element in an Autonomous test **without clicking it**, and prove which element a click or hover wording actually lands on. Autonomous has no "current element", and its variables hold text only. So the probe is a page library (`window.__ap`) loaded by one JavaScript step, followed by one-line `execute javascript` steps that call it. Each block ends with a full-page checkpoint. The checkpoint image shows the highlighted element(s) **and** an on-page table of locators, so the run result is the report.
 

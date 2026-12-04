@@ -1,6 +1,6 @@
 ---
 name: applitools-autonomous-sync
-description: Use when asked to import, port, copy, or convert an Applitools Autonomous test (custom flow, NLP steps, a URL-list test of pages, an autonomous.applitools.com editor URL or test id) into Playwright code, eyes.run() sentences, or a repo spec file — or to sync, resync, diff, or update an existing port after the Autonomous test was edited (stale spec, drift, "what changed"), or to list which Autonomous tests exist or are already ported — or to push a spec (or a test plan turned into a spec) to Autonomous as a NEW test, or to port, create or call reusable flows ("run a test from a test", call program steps) — or to find a hard-to-target element in Autonomous without clicking it, or prove which element a click or hover wording lands on (element probe, dry-click, hover probe) — or to run a saved test in Autonomous and report that run's result ("run it in Autonomous", "did it pass", a results URL or run id).
+description: Use when asked to import, port, copy, or convert an Applitools Autonomous test (custom flow, NLP steps, a URL-list test of pages, an autonomous.applitools.com editor URL or test id) into Playwright code, eyes.run() sentences, or a repo spec file — or to sync, resync, diff, or update an existing port after the Autonomous test was edited (stale spec, drift, "what changed"), or to list which Autonomous tests exist or are already ported — or to push a spec (or a test plan turned into a spec) to Autonomous as a NEW test, or to port, create or call reusable flows ("run a test from a test", call program steps) — or to find a hard-to-target element in Autonomous without clicking it, or prove which element a click or hover wording lands on (element probe, dry-click, hover probe) — or to run a saved test in Autonomous and report that run's result ("run it in Autonomous", "did it pass", a results URL or run id) — or to set up or check the setup in a folder (API key, "check my Autonomous setup").
 ---
 
 # Applitools Autonomous Sync
@@ -14,6 +14,14 @@ variables, HTTP requests and `Verify` included. Random data and browser-chrome c
 `eyes.run()` equivalent and have to be translated. Check every port by running the spec.
 
 ## 0. Pick the test and the action
+
+**Setup check.** In a new folder, when the user asks to set up or check the setup, or when a script exits 2 (no key) or reports HTTP 401/403, run this first and show its lines:
+
+```bash
+node "${CLAUDE_SKILL_DIR}/scripts/check-setup.mjs"
+```
+
+It finds the key the way every script does (the `APPLITOOLS_API_KEY` environment variable, else `./.env`), proves it with one read, and reports the `Read(./.env)` guard and whether local runs are set up. Exit 2 = no key: tell the user the two ways it prints and wait; never ask for the key in the chat, and never open `.env` yourself. A `MISSING` guard is a warning; offer to add the rule to `.claude/settings.json`.
 
 Start every run here, including runs where you were given a URL or test id:
 

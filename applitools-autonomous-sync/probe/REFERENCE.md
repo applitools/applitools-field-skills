@@ -1,12 +1,12 @@
 # Custom actions: reference
 
-Every function in [custom-actions.js](../custom-actions.js), what it returns, the Verify wordings that work, and what was measured. For recipes, read the [guide](GUIDE.md) first.
+Every function in [custom-actions.js](probe-lib.js), what it returns, the Verify wordings that work, and what was measured. For recipes, read the guide first.
 
 Autonomous has no "current element", and its variables hold text only. So the library lives in the page (`window.__ap`), loaded by one JavaScript step, and one-line `execute javascript` steps call it. Each block ends with a full-page checkpoint. The checkpoint image shows the highlighted element(s) **and** an on-page table of locators, so the run result is the report.
 
 ## Set-up
 
-Paste the whole library into one `before each step execute javascript` step right after login, or into a reusable flow you call there; the [README quickstart](../README.md#quickstart) has the steps. Every function below is also a global with its plain name (`find_element('Save')`), unless the page already uses that name: then the global stays the page's, `__ap.taken` lists it, and the load result says `taken, use __ap.<name>: ...`. The `__ap.<name>` form works everywhere. Only the library's own results survive the pre-step: a JavaScript step of your own must set its result as `__ap.ret = <expression>`.
+Paste the whole library into one `before each step execute javascript` step right after login, or into a reusable flow you call there; the README quickstart has the steps. Every function below is also a global with its plain name (`find_element('Save')`), unless the page already uses that name: then the global stays the page's, `__ap.taken` lists it, and the load result says `taken, use __ap.<name>: ...`. The `__ap.<name>` form works everywhere. Only the library's own results survive the pre-step: a JavaScript step of your own must set its result as `__ap.ret = <expression>`.
 
 ## API
 

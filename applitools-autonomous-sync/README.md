@@ -11,6 +11,9 @@ Author: Barry Solomon, Applitools
 Copy this folder to `.claude/skills/applitools-autonomous-sync/` in the target repo
 (or `~/.claude/skills/` for every repo). Needs Node 18+ and Claude Code.
 
+No repo? [docs/AUTONOMOUS_WITHOUT_A_REPO.md](docs/AUTONOMOUS_WITHOUT_A_REPO.md) sets up an empty folder
+where Claude writes, pushes and runs Autonomous tests.
+
 ## Use
 
 Set `APPLITOOLS_API_KEY` (environment or `./.env`), then ask Claude, for example:
@@ -19,7 +22,8 @@ Set `APPLITOOLS_API_KEY` (environment or `./.env`), then ask Claude, for example
 - "Port this Autonomous test to Playwright: <autonomous.applitools.com editor URL or test id>"
 - "Sync tests/quote.spec.js with its Autonomous test. What changed?"
 - "Push my spec edits back to the Autonomous test" (shows a plan first, writes only after you say so)
-- "Export the Scheduling Alcemy app so its tests are in git" (read-only; secrets written as `***`)
+- "Export the Checkout app so its tests are in git" (read-only; secrets written as `***`)
+- "Run it in Autonomous and tell me the result" (starts one run, waits, reports that run's id, status and results link)
 
 The scripts can also run alone:
 
@@ -27,6 +31,7 @@ The scripts can also run alone:
     node scripts/fetch-autonomous-test.mjs "<editor URL | test id>" --out def.json
     node scripts/diff-autonomous-test.mjs  "<editor URL | test id>" tests/my.spec.js
     node scripts/export-autonomous-app.mjs "<application URL | app id>" [--out autonomous] [--history] [--check]
+    node scripts/run-autonomous-test.mjs  "<editor URL | test id>"      # or --result "<results URL | run id>"
 
 `scripts/autonomous-js.mjs` is not a command: specs import a copy of it for `js('<label>', \`code\`)`,
 a labelled JavaScript step (SKILL.md §3).

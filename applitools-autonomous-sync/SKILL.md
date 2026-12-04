@@ -1,6 +1,6 @@
 ---
 name: applitools-autonomous-sync
-description: Use when asked to import, port, copy, or convert an Applitools Autonomous test (custom flow, NLP steps, a URL-list test of pages, an autonomous.applitools.com editor URL or test id) into Playwright code, eyes.run() sentences, or a repo spec file — or to sync, resync, diff, or update an existing port after the Autonomous test was edited (stale spec, drift, "what changed"), or to list which Autonomous tests exist or are already ported — or to push a spec (or a test plan turned into a spec) to Autonomous as a NEW test, or to port, create or call reusable flows ("run a test from a test", call program steps).
+description: Use when asked to import, port, copy, or convert an Applitools Autonomous test (custom flow, NLP steps, a URL-list test of pages, an autonomous.applitools.com editor URL or test id) into Playwright code, eyes.run() sentences, or a repo spec file — or to sync, resync, diff, or update an existing port after the Autonomous test was edited (stale spec, drift, "what changed"), or to list which Autonomous tests exist or are already ported — or to push a spec (or a test plan turned into a spec) to Autonomous as a NEW test, or to port, create or call reusable flows ("run a test from a test", call program steps) — or to find a hard-to-target element in Autonomous without clicking it, or prove which element a click or hover wording lands on (element probe, dry-click, hover probe) — or to run a saved test in Autonomous and report that run's result ("run it in Autonomous", "did it pass", a results URL or run id).
 ---
 
 # Applitools Autonomous Sync
@@ -32,6 +32,7 @@ Show the user the `P` rows and the relevant `A` rows. Then ask one question (Ask
 | Push `Pn` to the saved test | Only when the user asked to push | §4a |
 | Create a new saved test from a spec | The user wrote or has a spec (or a test plan) and asks to push it to Autonomous as a new test | §4b |
 | Export the application | Always | §7 |
+| Run `An` in Autonomous | The user asks to run a saved test in Autonomous, or for a run's result | §4c |
 
 If the user gave no URL or id, ask which `A` row first. A question holds only four options and the account can hold dozens of tests, so say in the question that they can paste an editor URL, a test id or any `A` number. Act only on the answer. A URL that matches an existing port does not count as an answer: one test can have several ports (different files, frameworks, versions), and a pinned older version can be deliberate.
 
@@ -213,6 +214,8 @@ The pull is the default and writes only the spec. Pushing spec changes back is �
 
 Only when the user asks to push or publish spec changes to the saved test. Same script, one more flag:
 
+**Plan, then stop.** Run without `--apply`, show the plan, and end the turn. Run `--apply` only after the user says to apply in a later message. "Push it" or "create it" is not that answer, here or in §4b: measured 2026-12-04, Claude planned and applied in one turn on "push this".
+
 ```bash
 node "${CLAUDE_SKILL_DIR}/scripts/diff-autonomous-test.mjs" "<editor URL | test id>" <spec.js> --push            # plan only
 node "${CLAUDE_SKILL_DIR}/scripts/diff-autonomous-test.mjs" "<editor URL | test id>" <spec.js> --push --apply    # write
@@ -262,7 +265,7 @@ That counts as drift (exit 1), and `--push` refuses to write anything, even with
 
 If Autonomous gains a new kind of step (a loop, say), a fetched definition will show a step `type` other than `openpage`/`nlp`/`checkpoint`. The diff lists those as `UNKNOWN` and keeps them untouched on a push, `--delete` included. Ask what the type does, then extend the guard in `diff-autonomous-test.mjs` and this section before allowing that construct. Don't assume support.
 
-Always show the plan, and `--apply` only after the user says so. It writes with `PATCH /api/testsuite-defs/<id>` and a body of `{metadata, resource}`, and the server rejects the write when `metadata.version` is not current (`has a non matching version`). When the spec header's `version` is older than the saved one (someone saved in the editor, or a run bumped it), the push **rebases** instead of refusing. Every version the script fetches is kept as a snapshot in `~/.cache/applitools-autonomous-sync/<test-id>.v<N>.json` (or `$AUTONOMOUS_SYNC_CACHE`); the API serves only the latest version (`?version=` is ignored, no history route, checked 2026-10-23), so the snapshot of the header's version is the merge base. The push goes ahead when no step it updates or deletes was edited in Autonomous since that version and no step it inserts was deleted there since; otherwise it refuses and lists the steps (pull them, or `--force` with the user's say). With no snapshot it allows inserts only. A save that lands between the fetch and the PATCH (`non matching version`) is re-fetched and rebased, twice at most. Steps it doesn't touch, and non-step fields such as the init JavaScript (`data.bcs_hook = {value, enabled}`, the editor's advanced settings), are sent back as fetched. On success it rewrites the header `version`. A plain diff whose only difference is the version updates the header itself. Measured 2026-10-19 on a scratch test: PATCH with the full fetched `{metadata, resource}` works and bumps the version; PUT is create-only ("already exists"); there is no DELETE route, so a scratch test has to be deleted in the editor. The server parses every instruction and rejects the whole PATCH on a bad one, writing nothing. Older replies said only `can not parse instruction`; on 2026-10-23 it answered `{"message":"invalid test","invalidInstructions":[<the step>]}`, naming it. Measured 2026-10-22: a rewording that sounds natural can still fail (`Dismiss the alert if it is visible` saves, `Dismiss the alert if one is visible` does not), so push one reworded step at a time when a push is rejected, and reword it again in the editor's phrasing. Same day, on a scratch test with an if/else: an edit elsewhere in the test and a step appended after the `else` branch both pushed, and every step of the conditional kept its id, `condition_type` and links. An insert inside the branch was refused, and so was a `--delete` of the `else`, with nothing written. A saved secret (a masked password) comes back re-encrypted on every save, with the same shape and length. It also renames every checkpoint to `<test name> - Step <n>` on every save. A checkpoint row that differs by name only is therefore never a real edit, so any diff run (plain or `--push`) retags that spec line `// autonomous: <saved name>` itself, counts it as in sync and never pushes the name. A saved checkpoint still carrying such a server name pairs by position with the spec checkpoint in the same slot, even when no word of the two names matches. A push tags each checkpoint it inserts with the name the save gave it, right after the PATCH, so the next push does not insert it again (before this, an untagged `Probe: x` against `<test> - Step 11` read as one step only in the spec and one only in Autonomous, and each push added another copy, seen twice on 2026-12-01). A test that already holds such duplicates: delete the extra copies in the editor, or pull the spec to match and push with `--delete`. Pushing never touches Eyes baselines.
+Always show the plan, and `--apply` only after the user says so. It writes with `PATCH /api/testsuite-defs/<id>` and a body of `{metadata, resource}`, and the server rejects the write when `metadata.version` is not current (`has a non matching version`). When the spec header's `version` is older than the saved one (someone saved in the editor, or a run bumped it), the push **rebases** instead of refusing. Every version the script fetches is kept as a snapshot in `~/.cache/applitools-autonomous-sync/<test-id>.v<N>.json` (or `$AUTONOMOUS_SYNC_CACHE`); the API serves only the latest version (`?version=` is ignored, no history route, checked 2026-10-23), so the snapshot of the header's version is the merge base. The push goes ahead when no step it updates or deletes was edited in Autonomous since that version and no step it inserts was deleted there since; otherwise it refuses and lists the steps (pull them, or `--force` with the user's say). With no snapshot it allows inserts only. A save that lands between the fetch and the PATCH (`non matching version`) is re-fetched and rebased, twice at most. Steps it doesn't touch, and non-step fields such as the init JavaScript (`data.bcs_hook = {value, enabled}`, the editor's advanced settings), are sent back as fetched. On success it rewrites the header `version`. A plain diff whose only difference is the version updates the header itself. Measured 2026-10-19 on a scratch test: PATCH with the full fetched `{metadata, resource}` works and bumps the version; PUT is create-only ("already exists"); there is no DELETE route, so a scratch test has to be deleted in the editor. The server parses every instruction and rejects the whole PATCH on a bad one, writing nothing. Older replies said only `can not parse instruction`; on 2026-10-23 it answered `{"message":"invalid test","invalidInstructions":[<the step>]}`, naming it. Measured 2026-10-22: a rewording that sounds natural can still fail (`Dismiss the alert if it is visible` saves, `Dismiss the alert if one is visible` does not), so push one reworded step at a time when a push is rejected, and reword it again in the editor's phrasing. Same day, on a scratch test with an if/else: an edit elsewhere in the test and a step appended after the `else` branch both pushed, and every step of the conditional kept its id, `condition_type` and links. An insert inside the branch was refused, and so was a `--delete` of the `else`, with nothing written. A saved secret (a masked password) comes back re-encrypted on every save, with the same shape and length. It also renames every checkpoint to `<test name> - Step <n>` on every save. A checkpoint row that differs by name only is therefore never a real edit, so any diff run (plain or `--push`) retags that spec line `// autonomous: <saved name>` itself, counts it as in sync and never pushes the name. A saved checkpoint still carrying such a server name pairs by position with the spec checkpoint in the same slot, even when no word of the two names matches. The step number in such a name is only where the checkpoint sat at the last save: a step inserted in the editor renumbers every later one, so a tag can go stale and even equal another checkpoint's new name. A server-named tag therefore pairs by its place among the other steps, never by that number (an exact name only breaks a tie), and is retagged. A push tags each checkpoint it inserts with the name the save gave it, right after the PATCH, so the next push does not insert it again (before this, an untagged `Probe: x` against `<test> - Step 11` read as one step only in the spec and one only in Autonomous, and each push added another copy, seen twice on 2026-12-01). A test that already holds such duplicates: delete the extra copies in the editor, or pull the spec to match and push with `--delete`. Pushing never touches Eyes baselines.
 
 ## 4b. Create a new saved test (spec → new Autonomous test)
 
@@ -274,12 +277,32 @@ node … --create --name "<test name>" … --apply                              
 ```
 
 - It diffs the spec against an empty test, so every step is an insert. `page.goto` becomes an `openpage` (a create can add one; a push to an existing test can't).
+- A code line tagged `// autonomous: <text>` creates the step its code sends, not the tag (e.g. `type secret "pw" … // autonomous: type secret *** …`: the server stores `***`, and the tag pairs with it on the next diff). An own-line tag has no code, so it is skipped with a note; add that step in the editor.
 - It refuses when the app already has a test with that name. In that case, push to the existing test (§4a).
 - Run settings (the environments to run on) are copied from `--like`, else from the app's most recently updated test. The script prints which test it copied from.
 - It writes with `POST /api/testsuite-defs` (measured 2026-10-07). The script then prints the §2 header with the new id and editor URL. Paste it above the test or flow function, then re-run the plain diff: it pairs each checkpoint with the server's new name (`<test name> - Step <n>`) and tags the spec line `// autonomous: <new name>` itself.
 - Before `--apply`, check that every state-setting step is followed by a `Verify` step or region checkpoint, and that the spec has no `expect`. A created test with clicks and no validation passes in Autonomous while checking nothing.
 - The same §4a guard applies: no step inside an `if`, a loop or a callback, and no `${…}` that isn't a saved parameter. Write live-site URLs as literal strings, not template literals.
+- To run the new test in Autonomous and report the result, use §4c.
 - Each customer account has its own key. Keep it in a separate env file next to the spec (e.g. `customer/.env`) and pass `--env`. A shell export of `APPLITOOLS_API_KEY` wins over `--env`, so run with `env -u APPLITOOLS_API_KEY`. Don't add a second `APPLITOOLS_API_KEY` to the root `.env`: dotenv keeps the last one, and the repo's own suites would then write to the customer account.
+
+## 4c. Run in Autonomous and read the result
+
+Use this when the user asks to run a saved test in Autonomous, or asks how a run went. A local Playwright run of the spec is NOT an Autonomous result: it uses the user's own browser and the local run's own baselines. Never report one as the other.
+
+```bash
+node "${CLAUDE_SKILL_DIR}/scripts/run-autonomous-test.mjs" "<editor URL | test id>" [--out <scratch>/result.json] [--timeout SEC] [--env FILE]
+node "${CLAUDE_SKILL_DIR}/scripts/run-autonomous-test.mjs" --result "<results URL | run id>" [--no-wait]     # read a run that exists
+```
+
+- It starts one run (`POST /api/test/<id>/execute`), then reads `GET /api/result/<run id>` every 5 s until the run leaves `pending`/`running` (measured 2026-12-04: about 35 s for a 9-step test on 3 browsers). The default wait is 900 s.
+- It prints the run id, final status, browsers, NLP steps passed, checkpoints passed, the visual results per browser, any issues (step number 1-based, the saved instruction, the error) and the results URL. Show the user those lines, with the run id and the results URL. Don't describe a run you have no run id for.
+- Exit 0 = passed; 1 = finished with another status (`failed`, `unresolved`, `aborted`) or an API error; 3 = still running when the wait ended. On 3, re-read with `--result <run id>`; don't start a second run.
+- `unresolved` means the steps ran and a visual difference waits for review in the dashboard. Say so; don't call it a failure of the steps, and don't call it a pass. Accepting it is the user's call, in the dashboard.
+- A run bumps the saved test's version, so the next §4 diff reports the spec header as behind. That is expected; the push handles it.
+- For a failed step inside a called flow, the issue says `inside a called flow`: open that flow test (§6), not the caller.
+- Every run uses the account's run quota and the test's saved browsers. Run when the user asks, once per request.
+- "Did the last run pass?" needs that run's id or results URL; ask for it, or start a new run. The test definition's `last_run_id` is not a result id: `GET /api/result/<last_run_id>` answers 404 (measured 2026-12-04). Don't quote it as a run id.
 
 ## 6. Reusable flows
 
@@ -309,7 +332,7 @@ The called test lists its callers in `resource.parent_testsuites`. The three tog
 | `<area>` | The screen or feature the steps work in | `auth`, `user`, `proj`, `doc`, `rev`, `risk` |
 | `<action>` | What the flow does, verb first when it needs more than one word | `login`, `logout`, `create`, `open`, `approve`, `open_last` |
 
-Lowercase letters, digits and underscores only, at most 32 characters, so the name is also a valid JS identifier. For example, `z_cmp_auth_login`, `z_cmp_user_create`, `z_cmp_proj_open`, `z_cmp_doc_approve`. Once a second spec file uses a flow, its function moves to `customers/<customer>/flows.js`.
+Lowercase letters, digits and underscores only, at most 32 characters, so the name is also a valid JS identifier. For example, `z_crm_auth_login`, `z_crm_user_create`, `z_crm_proj_open`, `z_crm_doc_approve`. Once a second spec file uses a flow, its function moves to the shared flows module next to the specs.
 
 A flow's inputs are variables the caller sets just before the call, such as `set user = "testadmin{sfx}"`. List them in a comment above the function (`// inputs: {user}, {project}`). In Playwright, `eyes.run()` keeps variables across calls (§2). **Measured 2026-11-09 (Autonomous runs over `POST /api/test/<id>/execute`, scratch tests on example.com):** a variable the caller sets reaches the called flow (the flow's `Go to "…?in={probe}"` landed on the caller's value, and a negative control with another value failed the caller's URL `Verify`), a variable the flow sets comes back to the caller, and a flow can call a flow: a top test's variable reached a flow two calls deep and the inner flow's variable came back to the top. So a suite runner can set the run's shared values (`set sfx = "v9"`) once and call its tests as flows, as long as the called tests don't set the same variable again.
 
@@ -318,7 +341,7 @@ In the calling test, the call is one line, tagged with the saved flow's name. Th
 ```js
 await acceptCookies({ eyes }); // flow: Site - Accept cookies
 await login({ page, eyes });   // flow: Login [navigation,visual]
-await z_cmp_auth_login({ eyes }); // flow: z_cmp_auth_login
+await z_crm_auth_login({ eyes }); // flow: z_crm_auth_login
 ```
 
 The diff reads that line as one call step (`flow  run "<name>" [opts]`), and compares the name and toggles. A push or create resolves the name to the called test's id in the same app. It refuses when the name matches no test, or more than one. So **create or push the flows first, then the test that calls them**:
@@ -416,6 +439,18 @@ autonomous/<app-slug>/
 Restore (export -> new test, or PATCH over a broken one) and an export on every editor save
 are future work.
 
+## 8. Element probe (find without clicking)
+
+When a step targets the wrong element, or a customer needs to find one without changing app state, use the probe in `probe/`. `probe/PROBE.md` has the set-up and the rescue notes; `probe/REFERENCE.md` has the `__ap` API, the Verify wordings and the measured findings. In short:
+
+- A page library is loaded by one `before each step execute javascript` step, kept in one reusable init flow that every test calls right after login. The test then uses one-line JS steps by plain name, no label: `find_element({probe})` to number every match, `block_next_click()` + a real click step + `what_was_clicked()` for a dry-click, and `watch_hover()` + a `Hover over` step + `what_was_hovered()` for a hover. Every name is also `__ap.<name>`, the fallback where the page already uses the plain name.
+- End every block with a full-page checkpoint. The image shows the highlighted element and the on-page table of locators (`say`, `xpath`, `css`).
+- A match with no text (an icon-font x, an SVG) gets `why:`, `prose:` and `pick:` (a CSS selector unique to it). Click it by its xpath or `pick:` CSS; an NLP wording such as `the x icon to the right of the "<row text>" text` found nothing (measured 2026-12-01).
+- `highlight_element(...)` takes `click_element`'s arguments and fires nothing: it outlines and flashes the element a `click_element` would act on, for a checkpoint.
+- `open_tree_node('A -> B -> C')` opens a tree path (ARIA, rc-tree/antd, `details`) and clicks the leaf; it expands only collapsed nodes, so a re-run is safe. `wait_for_text('A -> B -> C', '.title')` then waits for the page whose element under that CSS starts with the leaf's name.
+- `probe/rescue.mjs` (work in progress) rescues a click step that failed with element-not-found: find candidates, prove each wording by dry-click, re-run the test with the winner.
+- `probe/probe-lib.js` is a pinned copy (`probe/SOURCE.json` names its release); never edit it here. After the skill is updated, run `node "${CLAUDE_SKILL_DIR}/probe/embed.mjs" <spec>` so the spec's library step carries the new copy, then push the flow.
+
 ## Common mistakes
 
 | Mistake | Fix |
@@ -435,6 +470,8 @@ are future work.
 | `expect(...)` lines in a spec headed for Autonomous | They are never saved, so the test validates nothing. Write `eyes.run('Verify …')` (or a region checkpoint) instead. No `expect`. |
 | A region checkpoint renamed by the server | Re-run the diff after a create or push: a region checkpoint pairs by its `region:` selector and match level, so it retags like any other (a stale `// autonomous:` tag is replaced). Two region checkpoints with the same selector and match level in one run pair in order. |
 | Printing a raw error body | Redact `apiKey=` first. |
+| Passing `--apply` in the same turn as the plan | Show the plan, end the turn, apply on the user's next message (§4a). |
+| Reporting a local `playwright test` run when asked for the Autonomous result | Run §4c and quote the run id and results URL it prints. |
 | Syncing by eye, or regenerating the whole file | Run the diff, show it, pull rows, re-run it to exit 0. |
 | Pushing a spec that has an untagged `if` (no `// condition:`), loop or callback around a step | Autonomous cannot hold it. The guard refuses; tell the user, flatten, or tag `// port-only`. Never flatten silently. |
 | Inlining a flow's steps into the calling test | One `// flow:` line per call; the steps live in the flow function (§6). |

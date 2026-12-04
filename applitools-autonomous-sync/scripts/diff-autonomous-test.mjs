@@ -431,14 +431,8 @@ for (let i = 0; i < body.length; i++) {
     if (text === null && !marker) why.push(jsWhy ?? 'step text is not one plain string literal');
     else if (interpolated && !marker) why.push('step text interpolates ${…} that is not a saved parameter; Autonomous would read it as one');
     if (why.length) unsupported.push({ at: atOf(ln), why: why.join(', '), code: lines[ln].trim().slice(0, 90) });
-    if (marker) {
-      // A tagged checkpoint is compared by name, but its literal `region:` / matchLevel still identify it
-      // when the server has renamed it (the tag is then stale), so keep them for the region pairing.
-      const lit = kind === 'check' && /^\s*\{/.test(rest) && !/\.\.\./.test(rest);
-      spec.push({ ln, at: atOf(ln), kind, text: marker, marked: true,
-        region: lit ? rest.match(/\bregion:\s*(['"`])([^'"`]+)\1/)?.[2] : undefined, match: lit ? rest.match(/matchLevel:\s*['"`](\w+)/)?.[1] : undefined });
-    }
-    else if (kind === 'check') {
+    let plain;
+    if (kind === 'check') {
       // Options are read only from an inline object literal with no spread. A variable
       // (`eyes.check(name, FULL)`) or `...spread` is unknown: compared by name only, and a
       // push keeps the saved match level and capture type.
@@ -448,9 +442,17 @@ for (let i = 0; i < body.length; i++) {
       // fully / matchLevel given but not as literals: unknown, so a push keeps the saved value.
       // `region: '<css>'` (a literal string) is a region checkpoint: capture_type FullSelector + region_options.
       const region = literal ? rest.match(/\bregion:\s*(['"`])([^'"`]+)\1/)?.[2] : undefined;
-      spec.push({ ln, at: atOf(ln), kind, text: text ?? '<not a literal>', match, fully: fl === 'true', region,
-        fullyKnown: literal && (fl !== undefined || !/\bfully\b/.test(rest)), optsUnknown: !literal });
-    } else spec.push({ ln, at: atOf(ln), kind, text: text ?? '<not a literal>', branch: inBranch() });
+      plain = { ln, at: atOf(ln), kind, text: text ?? '<not a literal>', match, fully: fl === 'true', region,
+        fullyKnown: literal && (fl !== undefined || !/\bfully\b/.test(rest)), optsUnknown: !literal };
+    } else plain = { ln, at: atOf(ln), kind, text: text ?? '<not a literal>', branch: inBranch() };
+    if (marker) {
+      // A tagged checkpoint is compared by name, but its literal `region:` / matchLevel still identify it
+      // when the server has renamed it (the tag is then stale), so keep them for the region pairing.
+      // `plain` is the step the code itself sends: --create has no saved step for the tag to stand
+      // for, so it creates that one (e.g. a `type secret` step the server will store as ***).
+      spec.push({ ln, at: atOf(ln), kind, text: marker, marked: true, plain: text === null ? undefined : plain,
+        region: plain.region, match: plain.match });
+    } else spec.push(plain);
     stmt += 'CALL()';
     i = close;
     continue;
@@ -507,17 +509,27 @@ const A = auto.map(key), S = spec.map(key);
 const F = spec.map((s) => (s.kind === 'check' && (s.marked || s.optsUnknown)) || (s.kind === 'nlp' && s.marked && isJs(s.text)));
 spec.forEach((s, j) => { if (F[j]) S[j] = `${s.kind}|${norm(s.text)}`; });
 const AF = auto.map((a, i) => (a.kind === 'check' || (a.kind === 'nlp' && isJs(a.text)) ? `${a.kind}|${norm(a.text)}` : A[i]));
-const eq = (i, j) => (F[j] ? AF[i] : A[i]) === S[j];
+// A "<test name> - Step <n>" name is only the checkpoint's step number at the last save: a step
+// inserted in the editor renumbers every later one, so a stale tag can equal ANOTHER checkpoint's
+// new name. Such names carry no identity, so a server-named tag matches any server-named saved
+// checkpoint (it keeps its place among the other steps); an exact name only breaks ties.
+const serverNamed = (name) => new RegExp(`^${String(def.resource.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} - Step \\d+$`).test(name.trim());
+const anyStep = (k) => (k.startsWith('check|') && serverNamed(k.slice(6)) ? 'check|<server-named>' : k);
+const eq = (i, j) => (F[j] ? (AF[i] === S[j] || anyStep(AF[i]) === anyStep(S[j])) : A[i] === S[j]);
+const wt = (i, j) => (F[j] && AF[i] !== S[j] ? 1000 : 1001);
 
 const n = A.length, m = S.length;
 const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
 for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
-  L[i][j] = eq(i, j) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  L[i][j] = Math.max(eq(i, j) ? L[i + 1][j + 1] + wt(i, j) : 0, L[i + 1][j], L[i][j + 1]);
 }
 const ops = [];
 let i = 0, j = 0;
 while (i < n || j < m) {
-  if (i < n && j < m && eq(i, j)) { ops.push({ op: 'same', a: auto[i++], s: spec[j++] }); continue; }
+  if (i < n && j < m && eq(i, j) && L[i][j] === L[i + 1][j + 1] + wt(i, j)) {
+    // Paired by place, not by name: report it as changed so the name-only retag below fixes the tag.
+    ops.push({ op: (F[j] ? AF[i] : A[i]) === S[j] ? 'same' : 'changed', a: auto[i++], s: spec[j++] }); continue;
+  }
   if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) ops.push({ op: 'spec', s: spec[j++] });
   else ops.push({ op: 'auto', a: auto[i++] });
 }
@@ -530,12 +542,11 @@ const sim = (x, y) => {
   const inter = [...a].filter((w) => b.has(w)).length;
   return inter / (a.size + b.size - inter || 1);
 };
-const serverNamed = (name) => new RegExp(`^${String(def.resource.name ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} - Step \\d+$`).test(name.trim());
 const rows = [];
 for (let k = 0; k < ops.length;) {
-  if (ops[k].op === 'same') { rows.push(ops[k++]); continue; }
+  if (ops[k].op === 'same' || ops[k].op === 'changed') { rows.push(ops[k++]); continue; }
   const run = [];
-  while (k < ops.length && ops[k].op !== 'same') run.push(ops[k++]);
+  while (k < ops.length && ops[k].op !== 'same' && ops[k].op !== 'changed') run.push(ops[k++]);
   const as = run.filter((o) => o.op === 'auto').map((o) => o.a);
   const ss = run.filter((o) => o.op === 'spec').map((o) => o.s);
   // Order-preserving alignment that maximises total similarity (pairs need >= 0.4).
@@ -572,11 +583,15 @@ let hdrStart = declLine;
 while (hdrStart > 0 && /^\s*(\/\/|\/\*\*|\*)/.test(srcLines[hdrStart - 1])) hdrStart--;
 // The line holding the version: in the block above the function, or else (one test in a loop or
 // below helpers, header at the top of the file) the one import header whose id line names this test.
-let verLine = srcLines.slice(hdrStart, declLine).findIndex((l) => /\bversion\s+\d+\b/.test(l));
+// An import header in that block that names ANOTHER id (a test's header right above a flow port with none of its
+// own) is not this one's: a --flow diff once rewrote a test's version with the flow's (2026-12-03).
+const idOf = (i) => srcLines.slice(i + 1, i + 4).map((l) => /^\s*\/\/\s+id\s+(\S+)/.exec(l)?.[1]).find(Boolean);
+const otherHeader = (i) => /Imported from Applitools Autonomous test /.test(srcLines[i]) && idOf(i) && idOf(i) !== def.metadata.id;
+let verLine = srcLines.slice(hdrStart, declLine).findIndex((l, k) => /\bversion\s+\d+\b/.test(l) && !otherHeader(hdrStart + k));
 verLine = verLine < 0 ? -1 : hdrStart + verLine;
 if (verLine < 0 && def.metadata.id) {
   const hits = srcLines.map((l, i) => i).filter((i) => /Imported from Applitools Autonomous test .*\bversion\s+\d+\b/.test(srcLines[i])
-    && srcLines.slice(i, i + 4).some((l) => l.includes(def.metadata.id)));
+    && idOf(i) === def.metadata.id);
   if (hits.length === 1) verLine = hits[0];
 }
 const recorded = verLine < 0 ? undefined : srcLines[verLine].match(/\bversion\s+(\d+)\b/)?.[1];
@@ -744,22 +759,30 @@ if (push) {
       else { st.name = r.s.text; if (r.s.match) st.match_level = r.s.match; if (r.s.fullyKnown) st.capture_type = r.s.fully ? 'FullPage' : 'Viewport'; if (r.s.region) { st.capture_type = 'FullSelector'; st.region_options = { selector: r.s.region, selector_type: 'CSS' }; } else if (r.a.region && r.s.fullyKnown) st.region_options = null; }
       out.push(st); notes.push(`update ${r.a.at} <- ${r.s.at}: ${fmt(r.s)}`);
     } else {
-      if (r.s.marked) { notes.push(`skip ${r.s.at}: marked, stands for a saved step that no longer exists`); continue; }
+      let s = r.s;
+      if (s.marked) {
+        // On an existing test an unpaired tag stands for a saved step that is gone. A new test has
+        // no saved steps, so a tag on a code line creates the step the code sends (the tag pairs
+        // with it on the next diff, e.g. `type secret *** ...`); an own-line tag has no code.
+        if (!create) { notes.push(`skip ${s.at}: marked, stands for a saved step that no longer exists`); continue; }
+        if (!s.plain) { notes.push(`skip ${s.at}: an own-line \`// autonomous:\` tag has no code to create a step from; add it in the editor`); continue; }
+        s = s.plain;
+      }
       // On an existing test a new openpage needs its parameters set in the editor; a new test has none.
-      if (r.s.kind === 'open' && !create) { notes.push(`skip ${r.s.at}: a new openpage needs its parameters; add it in the editor`); continue; }
+      if (s.kind === 'open' && !create) { notes.push(`skip ${s.at}: a new openpage needs its parameters; add it in the editor`); continue; }
       const span = condSpans.find((c) => last >= c.start && last < c.end);
-      if (span && !r.s.branch) { blocked.push(`${r.s.at} ${fmt(r.s)} would land inside the saved conditional A${span.start + 1}-A${span.end + 1}`); continue; }
-      const st = r.s.kind === 'check'
-        ? { id: crypto.randomUUID(), type: 'checkpoint', name: r.s.text, match_level: r.s.match ?? d.match_level, capture_type: r.s.region ? 'FullSelector' : r.s.fullyKnown ? (r.s.fully ? 'FullPage' : 'Viewport') : d.capture_type, ...(r.s.region ? { region_options: { selector: r.s.region, selector_type: 'CSS' } } : {}) }
-        : r.s.kind === 'open' ? { id: crypto.randomUUID(), type: 'openpage', page: r.s.text, instruction: `navigate to "${r.s.text}"` }
-        : r.s.kind === 'flow' ? flowStep({ id: crypto.randomUUID() }, r.s)
-        : r.s.cond === 'if' ? { id: crypto.randomUUID(), type: 'nlp', subtype: 'condition', condition_type: 'if', instruction: r.s.text }
-        : r.s.cond === 'else' ? { id: crypto.randomUUID(), type: 'nlp', subtype: 'condition', condition_type: 'else', instruction: r.s.text, props: { root_if_step_id: out.findLast((x) => x.condition_type === 'if')?.id } }
-        : r.s.branch ? { id: crypto.randomUUID(), type: 'nlp', instruction: r.s.text, props: { parent_step_id: out.findLast((x) => x.condition_type)?.id } }
-        : { id: crypto.randomUUID(), type: 'nlp', instruction: r.s.text };
+      if (span && !s.branch) { blocked.push(`${s.at} ${fmt(s)} would land inside the saved conditional A${span.start + 1}-A${span.end + 1}`); continue; }
+      const st = s.kind === 'check'
+        ? { id: crypto.randomUUID(), type: 'checkpoint', name: s.text, match_level: s.match ?? d.match_level, capture_type: s.region ? 'FullSelector' : s.fullyKnown ? (s.fully ? 'FullPage' : 'Viewport') : d.capture_type, ...(s.region ? { region_options: { selector: s.region, selector_type: 'CSS' } } : {}) }
+        : s.kind === 'open' ? { id: crypto.randomUUID(), type: 'openpage', page: s.text, instruction: `navigate to "${s.text}"` }
+        : s.kind === 'flow' ? flowStep({ id: crypto.randomUUID() }, s)
+        : s.cond === 'if' ? { id: crypto.randomUUID(), type: 'nlp', subtype: 'condition', condition_type: 'if', instruction: s.text }
+        : s.cond === 'else' ? { id: crypto.randomUUID(), type: 'nlp', subtype: 'condition', condition_type: 'else', instruction: s.text, props: { root_if_step_id: out.findLast((x) => x.condition_type === 'if')?.id } }
+        : s.branch ? { id: crypto.randomUUID(), type: 'nlp', instruction: s.text, props: { parent_step_id: out.findLast((x) => x.condition_type)?.id } }
+        : { id: crypto.randomUUID(), type: 'nlp', instruction: s.text };
       const role = st.condition_type ? ` (${st.condition_type}-step)` : st.props?.parent_step_id ? ` (branch of step ${out.findIndex((x) => x.id === st.props.parent_step_id) + 1})` : '';
-      out.push(st); notes.push(`insert at ${out.length}: ${fmt(r.s)}${role}`);
-      if (st.type === 'checkpoint') newChecks.push({ at: r.s.at, id: st.id, pos: out.length - 1 });
+      out.push(st); notes.push(`insert at ${out.length}: ${fmt(s)}${role}${r.s.marked ? ` (the code's step; its tag pairs with it once saved)` : ''}`);
+      if (st.type === 'checkpoint') newChecks.push({ at: s.at, id: st.id, pos: out.length - 1 });
     }
   }
   console.log(`\n# ${create ? `create "${newName}"` : 'push'} plan (${apply ? 'APPLY' : 'dry run; add --apply to write'})`);

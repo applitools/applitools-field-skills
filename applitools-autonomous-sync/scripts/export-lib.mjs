@@ -32,7 +32,7 @@ export function redactSecrets(input) {
   };
   collect(def);
   // The measured ciphertext shape (64 lowercase hex). Any string of exactly that shape is
-  // treated as a secret wherever it sits; the live Scheduling Alcemy export held no other one.
+  // treated as a secret wherever it sits; a live application export held no other one.
   const shape = (v) => {
     if (typeof v === 'string') { if (SECRET_SHAPE.test(v)) found.add(v); return; }
     if (Array.isArray(v)) return v.forEach(shape);

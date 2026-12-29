@@ -15,7 +15,14 @@ Find a hard-to-target element in an Autonomous test **without clicking it**, and
 
 ## Set-up
 
-The library is one JavaScript step. Nothing else is needed to use it in Autonomous:
+In this order:
+
+1. Look for the app's init flow: `node ../scripts/find-init-flow.mjs <application URL | app id>` (read-only).
+2. One flow: reuse it. Several: ask the user which one. None: run it again with `--plan <spec> --name z_<app>_init_javascript --open <start URL>`, show the plan, and run the `--apply` command it prints only after the user agrees. An older library version: report it, and update the flow only on the user's yes.
+3. Call the flow once, right after login, on a line tagged `// flow: <saved flow name>`.
+4. Then use the functions. A push stops when a step calls one and nothing before it loads the library (`--no-library-check` skips that, for a function that is the page's own).
+
+How it works: the library is one JavaScript step. Nothing else is needed to use it in Autonomous:
 
 1. Put `probe-lib.js` in a step that starts `before each step execute javascript`, right after login. **Push it from a spec** (the last paragraph of this section) rather than pasting it: the file has thousands of lines, and the Autonomous editor freezes for minutes when that many are pasted (6 to 9 minutes, measured 2026-12-22 with a smaller version). If you did paste it, leave the page alone until it comes back. Autonomous re-runs it before every later step, so the functions are there on every page, including after a full page load.
 2. Every probe step after it is one line with the function's plain name, no label: `execute javascript find_element('Save')`. Since lib v16 each function is also a global (`find_element`, `open_tree_node`, `wait_for_text`, ...), unless the page already uses that name: then the global stays the page's, `__ap.taken` lists it and the load result says `taken, use __ap.<name>: ...`. `__ap.find_element(...)` works everywhere.

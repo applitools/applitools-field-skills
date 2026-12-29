@@ -31,6 +31,7 @@ The scripts can also run alone:
     node scripts/fetch-autonomous-test.mjs "<editor URL | test id>" --out def.json
     node scripts/diff-autonomous-test.mjs  "<editor URL | test id>" tests/my.spec.js
     node scripts/export-autonomous-app.mjs "<application URL | app id>" [--out autonomous] [--history] [--check]
+    node scripts/find-init-flow.mjs        "<application URL | app id>"  # the flow that loads the probe library (SKILL.md §8)
     node scripts/run-autonomous-test.mjs  "<editor URL | test id>"      # or --result "<results URL | run id>"
     node scripts/check-setup.mjs                                        # key (env var, else ./.env), .env guard, local runs
 

@@ -9,6 +9,10 @@
 //   node diff-autonomous-test.mjs <editor-url | test-id> <spec.js> --push [--apply] [--delete] [--force]
 //   node diff-autonomous-test.mjs <application URL | app id> <spec.js> --create --name "<name>" [--open URL] [--like <test-id>] [--apply]
 //   any form + --flow FUNCTION: read `async function FUNCTION(…)` (a reusable flow) instead of a test
+//   --push / --create + --no-library-check: skip the check below
+//
+// Before a push, library-check.mjs looks for steps that call a probe library function (find_element, …) with no
+// earlier step or flow that loads the library. It stops the push, dry run included; with --flow it only warns.
 //
 // --push also goes the other way: it turns the spec's side of the diff into a PATCH of the
 // saved test (dry run unless --apply). See "Push" below.
@@ -35,6 +39,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { js } from './autonomous-js.mjs';
+import { checkSteps, readCode } from './library-check.mjs';
+
+// The plan can hold a 250 KB library step. Written to a pipe without blocking (macOS), process.exit() would drop the
+// lines after it, warnings included.
+process.stdout._handle?.setBlocking?.(true);
 
 const args = process.argv.slice(2);
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
@@ -45,10 +54,12 @@ const envFile = opt('--env');
 const flag = (name) => { const i = args.indexOf(name); if (i >= 0) args.splice(i, 1); return i >= 0; };
 const create = flag('--create');
 const push = flag('--push') || create, apply = flag('--apply'), del = flag('--delete'), force = flag('--force');
+const noLibraryCheck = flag('--no-library-check');
 const [target, specPath] = args;
 if (!target || !specPath || (create && !newName)) {
   console.error('usage: diff-autonomous-test.mjs <editor-url | test-id | def.json> <spec.js> [--test REGEX | --flow FUNCTION] [--env .env]');
   console.error('       diff-autonomous-test.mjs <application URL | app id> <spec.js> --create --name "<test name>" [--test REGEX | --flow FUNCTION] [--open URL] [--like <test-id>] [--apply]');
+  console.error('       --push / --create also take --no-library-check (the function called is the page\'s own)');
   process.exit(2);
 }
 
@@ -206,7 +217,7 @@ function splitComment(line) {
 
 // Find the test body: test(`title`, async (...) => { ... }) with a matching title.
 // With --flow NAME: the body of `[export] [async] function NAME(…) {…}` (a reusable flow).
-function findTestBody() {
+function findTestBody(flowFn) {
   const re = flowFn ? new RegExp(`\\bfunction\\s+${flowFn}\\s*\\(`, 'g') : /\btest(?:\.only)?\(\s*(['"`])/g;
   let m;
   while ((m = re.exec(src))) {
@@ -239,7 +250,7 @@ function findTestBody() {
   return null;
 }
 
-const t = findTestBody();
+const t = findTestBody(flowFn);
 if (!t) { console.error(flowFn ? `no function ${flowFn} in ${specPath}` : `no test title matching ${testRe} in ${specPath}`); process.exit(2); }
 
 // ---- Read the test body: steps, plus constructs Autonomous cannot hold -----------------
@@ -678,6 +689,51 @@ if (renamed.length && !/\.json$/i.test(target) && !create) {
   console.log(`retagged ${renamed.length} checkpoint(s) with the names Autonomous gave them (${renamed.map((r) => r.s.at).join(', ')})`);
 }
 
+// ---- Library check (before a push) ----------------------------------------------------
+// The texts of the eyes.run calls in the function that spec line `ln` calls, or null when this file has no such function.
+function flowTexts(ln) {
+  const fn = comments[ln][0].match(/([A-Za-z_$][\w$]*)\s*\(/)?.[1];
+  const f = fn && findTestBody(fn.replace(/\$/g, '\\$&'));
+  if (!f) return null;
+  const texts = [];
+  for (const m of readCode(f.body).code.matchAll(/\beyes\??\.run\s*\(/g)) {
+    const rest = f.body.slice(m.index + m[0].length);
+    const call = rest.match(/^\s*(?:js\s*\(\s*)?(?=['"`])/)?.[0];
+    if (call === undefined) continue;
+    const [first, end] = readString(rest, call.length);
+    if (!/js/.test(call)) { texts.push(first); continue; }
+    const gap = rest.slice(end).match(/^\s*,\s*(?=['"`])/)?.[0];
+    if (gap) try { texts.push(js(first, readString(rest, end + gap.length)[0])); } catch { /* the diff reports it */ }
+  }
+  return texts;
+}
+async function checkLibrary(steps, from) {
+  const at = (i) => { const r = from.get(i); return r ? r.s?.at ?? r.a.at : `step ${i + 1}`; };
+  const { problems, warnings, notes, missing } = await checkSteps(steps, {
+    label: at, hook: d.bcs_hook, id: def.metadata.id,
+    specFlow: (i) => { const s = from.get(i)?.s; return s?.kind === 'flow' ? flowTexts(s.ln) : null; },
+    readFlow: async (id) => {
+      if (/\.json$/i.test(target)) return { error: 'planned from a saved def.json, offline' };
+      try {
+        const x = await api('GET', `testsuite-defs/${id}`, undefined, { soft: true });
+        return x.failed ? { error: `HTTP ${x.failed}${x.failed === 404 ? ', deleted?' : ''}` } : { def: x };
+      } catch (e) { return { error: `network or reply error: ${redact(String(e.cause?.code ?? e.message), apiKey())}` }; }
+    },
+  });
+  for (const x of [...warnings, ...notes, ...(flowFn ? problems : [])]) console.log(`! library: ${x}`);
+  if (flowFn || !problems.length) return;
+  console.error('\nrefusing to push: these steps call the probe library, which is not known to be loaded there. Nothing was written.');
+  problems.forEach((x) => console.error(`  ${x}`));
+  console.error('What to do:');
+  if (missing) {
+    console.error(`  1. Find the app's init flow: node find-init-flow.mjs ${def.resource.application_def_id}`);
+    console.error('  2. Call it once, right after login: await <function>({ eyes }); // flow: <saved flow name>');
+    console.error('  3. If there is none, create one (find-init-flow.mjs --plan), after the user agrees.');
+    console.error("  4. If the function is the page's own, pass --no-library-check.");
+  } else console.error("  Fix the flow named above, or, if the function is the page's own, pass --no-library-check.");
+  process.exit(1);
+}
+
 // ---- Push (spec -> Autonomous) --------------------------------------------------------
 // The spec wins for: ~ changed rows (instruction / page / checkpoint match level) and -S
 // rows (inserted after the step before them). +A rows are kept unless --delete (never a step of a saved if/else or an UNKNOWN type; an insert inside an if/else refuses the push). Marked
@@ -739,7 +795,9 @@ if (push) {
   if (flowLead) out.push(d.steps[0]); // the flow test's own openpage, never in the spec function
   if (create && openUrl) { out.push({ id: crypto.randomUUID(), type: 'openpage', page: openUrl, instruction: `navigate to "${openUrl}"` }); notes.push(`insert at 1: openpage  ${openUrl} (--open)`); }
   let last = -1; // index of the saved step most recently kept in `out`
+  const from = new Map(); // place in `out` -> the row it came from (a row that adds no step is overwritten by the next)
   for (const r of rows) {
+    from.set(out.length, r);
     if (r.op !== 'spec') last = idx(r.a);
     if (r.op === 'same') out.push(orig(r.a));
     else if (r.op === 'auto') {
@@ -787,12 +845,15 @@ if (push) {
   }
   console.log(`\n# ${create ? `create "${newName}"` : 'push'} plan (${apply ? 'APPLY' : 'dry run; add --apply to write'})`);
   notes.forEach((x) => console.log(`  ${x}`));
+  const nothing = !notes.some((x) => /^(update|insert|delete)/.test(x));
+  if (noLibraryCheck) console.log('\nlibrary check skipped (--no-library-check)');
+  else if (!nothing) await checkLibrary(out, from);
   if (blocked.length) {
     console.error(`\nrefusing to push: a new step cannot be placed inside a saved if/else (Autonomous links branch steps to it by id). Nothing was written. Add it in the editor, or move it outside the conditional:`);
     blocked.forEach((x) => console.error(`  ${x}`));
     process.exit(1);
   }
-  if (!notes.some((x) => /^(update|insert|delete)/.test(x))) { console.log('  nothing to push'); process.exit(0); }
+  if (nothing) { console.log('  nothing to push'); process.exit(0); }
   if (create && out[0]?.type !== 'openpage') console.log('  note: the new test does not start with an openpage; pass --open URL, or start the spec with page.goto');
   if (!apply) process.exit(0);
 

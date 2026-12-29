@@ -273,6 +273,8 @@ That counts as drift (exit 1), and `--push` refuses to write anything, even with
 
 If Autonomous gains a new kind of step (a loop, say), a fetched definition will show a step `type` other than `openpage`/`nlp`/`checkpoint`. The diff lists those as `UNKNOWN` and keeps them untouched on a push, `--delete` included. Ask what the type does, then extend the guard in `diff-autonomous-test.mjs` and this section before allowing that construct. Don't assume support.
 
+A push also stops when a step calls a probe library function that nothing before it loads (§8).
+
 Always show the plan, and `--apply` only after the user says so. It writes with `PATCH /api/testsuite-defs/<id>` and a body of `{metadata, resource}`, and the server rejects the write when `metadata.version` is not current (`has a non matching version`). When the spec header's `version` is older than the saved one (someone saved in the editor, or a run bumped it), the push **rebases** instead of refusing. Every version the script fetches is kept as a snapshot in `~/.cache/applitools-autonomous-sync/<test-id>.v<N>.json` (or `$AUTONOMOUS_SYNC_CACHE`); the API serves only the latest version (`?version=` is ignored, no history route, checked 2026-10-23), so the snapshot of the header's version is the merge base. The push goes ahead when no step it updates or deletes was edited in Autonomous since that version and no step it inserts was deleted there since; otherwise it refuses and lists the steps (pull them, or `--force` with the user's say). With no snapshot it allows inserts only. A save that lands between the fetch and the PATCH (`non matching version`) is re-fetched and rebased, twice at most. Steps it doesn't touch, and non-step fields such as the init JavaScript (`data.bcs_hook = {value, enabled}`, the editor's advanced settings), are sent back as fetched. On success it rewrites the header `version`. A plain diff whose only difference is the version updates the header itself. Measured 2026-10-19 on a scratch test: PATCH with the full fetched `{metadata, resource}` works and bumps the version; PUT is create-only ("already exists"); there is no DELETE route, so a scratch test has to be deleted in the editor. The server parses every instruction and rejects the whole PATCH on a bad one, writing nothing. Older replies said only `can not parse instruction`; on 2026-10-23 it answered `{"message":"invalid test","invalidInstructions":[<the step>]}`, naming it. Measured 2026-10-22: a rewording that sounds natural can still fail (`Dismiss the alert if it is visible` saves, `Dismiss the alert if one is visible` does not), so push one reworded step at a time when a push is rejected, and reword it again in the editor's phrasing. Same day, on a scratch test with an if/else: an edit elsewhere in the test and a step appended after the `else` branch both pushed, and every step of the conditional kept its id, `condition_type` and links. An insert inside the branch was refused, and so was a `--delete` of the `else`, with nothing written. A saved secret (a masked password) comes back re-encrypted on every save, with the same shape and length. It also renames every checkpoint to `<test name> - Step <n>` on every save. A checkpoint row that differs by name only is therefore never a real edit, so any diff run (plain or `--push`) retags that spec line `// autonomous: <saved name>` itself, counts it as in sync and never pushes the name. A saved checkpoint still carrying such a server name pairs by position with the spec checkpoint in the same slot, even when no word of the two names matches. The step number in such a name is only where the checkpoint sat at the last save: a step inserted in the editor renumbers every later one, so a tag can go stale and even equal another checkpoint's new name. A server-named tag therefore pairs by its place among the other steps, never by that number (an exact name only breaks a tie), and is retagged. A push tags each checkpoint it inserts with the name the save gave it, right after the PATCH, so the next push does not insert it again (before this, an untagged `Probe: x` against `<test> - Step 11` read as one step only in the spec and one only in Autonomous, and each push added another copy, seen twice on 2026-12-01). A test that already holds such duplicates: delete the extra copies in the editor, or pull the spec to match and push with `--delete`. Pushing never touches Eyes baselines.
 
 ## 4b. Create a new saved test (spec → new Autonomous test)
@@ -291,6 +293,7 @@ node … --create --name "<test name>" … --apply                              
 - Run settings (the environments to run on) are copied from `--like`, else from the app's most recently updated test. The script prints which test it copied from.
 - It writes with `POST /api/testsuite-defs` (measured 2026-10-07). The script then prints the §2 header with the new id and editor URL. Paste it above the test or flow function, then re-run the plain diff: it pairs each checkpoint with the server's new name (`<test name> - Step <n>`) and tags the spec line `// autonomous: <new name>` itself.
 - Before `--apply`, check that every state-setting step is followed by a `Verify` step or region checkpoint, and that the spec has no `expect`. A created test with clicks and no validation passes in Autonomous while checking nothing.
+- The library check applies here too (§8): create or find the init flow before the test that uses it.
 - The same §4a guard applies: no step inside an `if`, a loop or a callback, and no `${…}` that isn't a saved parameter. Write live-site URLs as literal strings, not template literals.
 - To run the new test in Autonomous and report the result, use §4c.
 - Each customer account has its own key. Keep it in a separate env file next to the spec (e.g. `customer/.env`) and pass `--env`. A shell export of `APPLITOOLS_API_KEY` wins over `--env`, so run with `env -u APPLITOOLS_API_KEY`. Don't add a second `APPLITOOLS_API_KEY` to the root `.env`: dotenv keeps the last one, and the repo's own suites would then write to the customer account.
@@ -450,14 +453,34 @@ are future work.
 
 ## 8. Element probe (find without clicking)
 
-When a step targets the wrong element, or a customer needs to find one without changing app state, use the probe in `probe/`. `probe/PROBE.md` has the set-up and the rescue notes; `probe/REFERENCE.md` has the `__ap` API, the Verify wordings and the measured findings. In short:
+When a step targets the wrong element, or a customer needs to find one without changing app state, use the probe in `probe/`. `probe/PROBE.md` has the set-up and the rescue notes; `probe/REFERENCE.md` lists every function, the Verify wordings and the measured findings.
+
+The functions exist only after a step has loaded the library. Before writing a step that calls one, in this order:
+
+1. Look for the app's init flow (read-only):
+
+   ```bash
+   node "${CLAUDE_SKILL_DIR}/scripts/find-init-flow.mjs" "<application URL | app id>"
+   ```
+
+2. Act on its answer:
+   - One flow: reuse it. Never create a second one.
+   - Several: ask the user which one.
+   - None: run it again with `--plan <spec> --name z_<app>_init_javascript --open <start URL>`. That adds the flow function to the spec and shows a plan. Show it, end the turn, and run the `--apply` command it prints only after the user agrees.
+   - An older library version: report it. Other tests share the flow, so update it only on the user's yes.
+   - Exit 1, cannot tell: say what could not be read. Do not create a flow.
+3. Call the flow once, right after login, on a line tagged `// flow: <saved flow name>` (§6).
+4. Then use the functions.
+
+`--push` and `--create` stop (dry run too, nothing written) when a step calls a library function and no earlier step or flow loads the library. With `--flow` it is only a warning. Pass `--no-library-check` only when the function called is the page's own.
+
+In short:
 
 - A page library is loaded by one `before each step execute javascript` step, kept in one reusable init flow that every test calls right after login. The test then uses one-line JS steps by plain name, no label: `find_element({probe})` to number every match, `block_next_click()` + a real click step + `what_was_clicked()` for a dry-click, and `watch_hover()` + a `Hover over` step + `what_was_hovered()` for a hover. Every name is also `__ap.<name>`, the fallback where the page already uses the plain name.
 - End every block with a full-page checkpoint. The image shows the highlighted element and the on-page table of locators (`say`, `xpath`, `css`).
 - A match with no text (an icon-font x, an SVG) gets `why:`, `prose:` and `pick:` (a CSS selector unique to it). Click it by its xpath or `pick:` CSS; an NLP wording such as `the x icon to the right of the "<row text>" text` found nothing (measured 2026-12-01).
 - `highlight_element(...)` takes `click_element`'s arguments and fires nothing: it outlines and flashes the element a `click_element` would act on, for a checkpoint.
 - `open_tree_node('A -> B -> C')` opens a tree path (ARIA, rc-tree/antd, `details`) and clicks the leaf; it expands only collapsed nodes, so a re-run is safe. `wait_for_text('A -> B -> C', '.title')` then waits for the page whose element under that CSS starts with the leaf's name.
-- `link_checker()` marks broken links and images before a checkpoint, and the `table_…_validate` actions check a table: one cell, the total, a rule for every row, the arithmetic in each row, a clean column, the sort order. `probe/REFERENCE.md` has the options, answers and limits.
 - `probe/rescue.mjs` (work in progress) rescues a click step that failed with element-not-found: find candidates, prove each wording by dry-click, re-run the test with the winner.
 - `probe/probe-lib.js` is a pinned copy (`probe/SOURCE.json` names its release); never edit it here. After the skill is updated, run `node "${CLAUDE_SKILL_DIR}/probe/embed.mjs" <spec>` so every library step in the file carries the new copy, then push each flow. A Verify that expects the old library version (`starts with "v=<old number>"`) needs the new number, `libVersion` in `probe/SOURCE.json`. It also fills a library-plus-overlay step (the library, then `;`, then `// overlay: <name>` and the wrapper): it replaces only the library, writes the `;` itself, and keeps the overlay text byte for byte.
 

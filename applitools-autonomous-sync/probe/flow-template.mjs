@@ -1,4 +1,6 @@
 // flow-template.mjs — starter spec for the element probe (see PROBE.md). Copy it next to your specs, then:
+//   0. node "<skill>/scripts/find-init-flow.mjs" <app id>: if the app already has an init flow, call that one and drop the
+//      function below (skip step 2 and the first create in step 3)
 //   1. rename z_app_init_javascript everywhere to z_<2-4 letter app code>_init_javascript (SKILL.md §6); fill in <start url>, <login steps> and the "<text>" targets
 //   2. node "<skill>/probe/embed.mjs" <this spec>          fills the library step from probe-lib.js
 //   3. create the flow first, then the test that calls it (SKILL.md §4b and §6):

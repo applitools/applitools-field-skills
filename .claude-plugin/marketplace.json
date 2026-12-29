@@ -22,7 +22,7 @@
     {
       "name": "applitools-figma-test",
       "source": "./applitools-figma-test",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Use when asked to create Playwright tests that compare a live site or app to its Figma design with Applitools Eyes, given a Figma file URL (not individual screens) — \"test my site against Figma\", \"set up Figma baselines\", \"add a Figma check for these pages\". Writes one self-contained spec that pulls each frame from Figma at run time (no exported images, no upload step). For fixing the drift a run finds, use applitools-figma-fidelity."
     }
   ]

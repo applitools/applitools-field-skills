@@ -284,6 +284,7 @@ node "${CLAUDE_SKILL_DIR}/scripts/diff-autonomous-test.mjs" "<application URL | 
 node … --create --name "<test name>" … --apply                                                                                                                      # write
 ```
 
+- **Which test it reads:** the first one whose title contains `eyes.run`. When the title doesn't, `--test REGEX` is required (it matches part of the title); without it the script exits 2 with `no test title matching /eyes\.run/`. `--flow` needs no `--test`.
 - It diffs the spec against an empty test, so every step is an insert. `page.goto` becomes an `openpage` (a create can add one; a push to an existing test can't).
 - A code line tagged `// autonomous: <text>` creates the step its code sends, not the tag (e.g. `type secret "pw" … // autonomous: type secret *** …`: the server stores `***`, and the tag pairs with it on the next diff). An own-line tag has no code, so it is skipped with a note; add that step in the editor.
 - It refuses when the app already has a test with that name. In that case, push to the existing test (§4a).
@@ -357,7 +358,7 @@ The diff reads that line as one call step (`flow  run "<name>" [opts]`), and com
 ```bash
 S="${CLAUDE_SKILL_DIR}/scripts/diff-autonomous-test.mjs"
 node "$S" <app> spec.js --create --flow acceptCookies --name "Site - Accept cookies" --open https://www.example.com/ --apply
-node "$S" <app> spec.js --create --name "Site smoke" --apply
+node "$S" <app> spec.js --create --test "smoke" --name "Site smoke" --apply   # --test: part of the title in the spec; not needed when the title contains eyes.run
 ```
 
 `--flow FUNCTION` makes the diff read that function's body instead of a test, against the saved flow test (pull, push and create all work). The flow's opening `openpage` is left out of the comparison and kept on a push. On create, `--open URL` adds it, so the flow can also run on its own in Autonomous.
@@ -456,8 +457,9 @@ When a step targets the wrong element, or a customer needs to find one without c
 - A match with no text (an icon-font x, an SVG) gets `why:`, `prose:` and `pick:` (a CSS selector unique to it). Click it by its xpath or `pick:` CSS; an NLP wording such as `the x icon to the right of the "<row text>" text` found nothing (measured 2026-12-01).
 - `highlight_element(...)` takes `click_element`'s arguments and fires nothing: it outlines and flashes the element a `click_element` would act on, for a checkpoint.
 - `open_tree_node('A -> B -> C')` opens a tree path (ARIA, rc-tree/antd, `details`) and clicks the leaf; it expands only collapsed nodes, so a re-run is safe. `wait_for_text('A -> B -> C', '.title')` then waits for the page whose element under that CSS starts with the leaf's name.
+- `link_checker()` marks broken links and images before a checkpoint, and the `table_…_validate` actions check a table: one cell, the total, a rule for every row, the arithmetic in each row, a clean column, the sort order. `probe/REFERENCE.md` has the options, answers and limits.
 - `probe/rescue.mjs` (work in progress) rescues a click step that failed with element-not-found: find candidates, prove each wording by dry-click, re-run the test with the winner.
-- `probe/probe-lib.js` is a pinned copy (`probe/SOURCE.json` names its release); never edit it here. After the skill is updated, run `node "${CLAUDE_SKILL_DIR}/probe/embed.mjs" <spec>` so the spec's library step carries the new copy, then push the flow.
+- `probe/probe-lib.js` is a pinned copy (`probe/SOURCE.json` names its release); never edit it here. After the skill is updated, run `node "${CLAUDE_SKILL_DIR}/probe/embed.mjs" <spec>` so every library step in the file carries the new copy, then push each flow. A Verify that expects the old library version (`starts with "v=<old number>"`) needs the new number, `libVersion` in `probe/SOURCE.json`. It also fills a library-plus-overlay step (the library, then `;`, then `// overlay: <name>` and the wrapper): it replaces only the library, writes the `;` itself, and keeps the overlay text byte for byte.
 
 ## Common mistakes
 

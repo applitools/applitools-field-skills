@@ -47,6 +47,8 @@ a labelled JavaScript step (SKILL.md §3).
   first run. That is a changed test, not an app regression.
 - Autonomous tests are lists of steps. An if/else is saved as linked steps; in the spec it is a real `if` block with `// condition: <saved wording>` on the `{` line, and it pulls and pushes like any other step. A loop, callback or untagged `if` around a step, or step text built from variables, is reported by the diff, and `--push` refuses until it is flattened or tagged `// port-only`.
 - `--create` makes a new saved test from a spec; reusable flows are `// flow: <name>` lines and are created first.
+  It reads the first test whose title contains `eyes.run`. For any other title, add `--test "<part of the title>"`;
+  without it the script stops with `no test title matching /eyes\.run/`.
 - Known limits: only the test body is scanned, so steps inside a helper function defined elsewhere are not seen, and a checkpoint whose options are a variable is compared by name only. Read the push plan before `--apply`.
 - A saved test can go stale against a live site (renamed labels, removed fields). The port
   runs the saved wording first, rewords only the steps that fail, and reports them as bugs

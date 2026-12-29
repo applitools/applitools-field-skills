@@ -1,6 +1,6 @@
 # Element probe for Autonomous
 
-`probe-lib.js` and `REFERENCE.md` are pinned copies of the custom-actions library release named in `SOURCE.json`; never edit them here. In `REFERENCE.md`, `custom-actions.js` is `probe-lib.js`; the guide and README quickstart it mentions belong to the library's own release, not this skill (set-up for this skill is in SKILL.md).
+`probe-lib.js` and `REFERENCE.md` are pinned copies of the custom-actions library release named in `SOURCE.json`; never edit them here. In `REFERENCE.md`, `custom-actions.js` is `probe-lib.js`; `START-HERE.md` ("Set up once"), the how-to pages, "make your own check", `examples/overlay.txt` and `setup-line.txt` that it mentions belong to the library's own release and do not ship with this skill. Where its samples start with `run "load custom actions"`, call your own init flow instead (Set-up below).
 
 Find a hard-to-target element in an Autonomous test **without clicking it**, and prove which element a click or hover wording actually lands on. Autonomous has no "current element", and its variables hold text only. So the probe is a page library (`window.__ap`) loaded by one JavaScript step, followed by one-line `execute javascript` steps that call it. Each block ends with a full-page checkpoint. The checkpoint image shows the highlighted element(s) **and** an on-page table of locators, so the run result is the report.
 
@@ -8,7 +8,7 @@ Find a hard-to-target element in an Autonomous test **without clicking it**, and
 |---|---|
 | `probe-lib.js` | The library, a synced copy. Plain ES5 in one `(function () { … })()` expression. |
 | `REFERENCE.md` | The API, Verify wordings and measured findings, a synced copy. |
-| `SOURCE.json` | Which release the two copies came from: repo, tag, library version and file hashes. |
+| `SOURCE.json` | Which release the two copies came from: tag, library version and file hashes. |
 | `embed.mjs` | `node embed.mjs <spec>` copies `probe-lib.js` into the spec's library step, labelled `probe library: load once`. Run it after every sync, then diff or push the flow. |
 | `flow-template.mjs` | A starter spec: the `z_app_init_javascript` flow (the library as a `before each step` pre-step) plus one find, dry-click and hover block. |
 | `rescue.mjs` | Work in progress. Rescues a click or hover step that failed with element-not-found: find, prove, check (see Rescue below). |
@@ -17,7 +17,7 @@ Find a hard-to-target element in an Autonomous test **without clicking it**, and
 
 The library is one JavaScript step. Nothing else is needed to use it in Autonomous:
 
-1. In the Autonomous editor, right after login, add a step that starts `before each step execute javascript` and paste the whole of `probe-lib.js` on the lines after it. Autonomous re-runs it before every later step, so the functions are there on every page, including after a full page load.
+1. Put `probe-lib.js` in a step that starts `before each step execute javascript`, right after login. **Push it from a spec** (the last paragraph of this section) rather than pasting it: the file has thousands of lines, and the Autonomous editor freezes for minutes when that many are pasted (6 to 9 minutes, measured 2026-12-22 with a smaller version). If you did paste it, leave the page alone until it comes back. Autonomous re-runs it before every later step, so the functions are there on every page, including after a full page load.
 2. Every probe step after it is one line with the function's plain name, no label: `execute javascript find_element('Save')`. Since lib v16 each function is also a global (`find_element`, `open_tree_node`, `wait_for_text`, ...), unless the page already uses that name: then the global stays the page's, `__ap.taken` lists it and the load result says `taken, use __ap.<name>: ...`. `__ap.find_element(...)` works everywhere.
 3. To share it across tests, put that one step in a reusable flow (e.g. `init-javascript`) and call the flow right after login; the pre-step keeps running for the rest of the calling test.
 
@@ -27,7 +27,7 @@ Two things to know:
 - Only the library's own results survive the pre-step. The result of your own JavaScript step is replaced by the pre-step that runs before the next step, so make the step set it: `__ap.ret = __ap.wording_report().slice(0, 130)` (a short copy keeps a failed Verify's message under the ~255 characters Autonomous keeps).
 - Without a pre-step, a plain `execute javascript` step with the library (or a flow holding it) works too, but it has to be run again after every page load, or the next probe step fails with `__ap is not defined`.
 
-**Only if you keep the test as a spec in a repo** and sync it with this skill (§4), use the files instead of pasting: copy `flow-template.mjs` and `../scripts/autonomous-js.mjs` next to your specs, rename `z_app_init_javascript` to `z_<app code>_init_javascript`, fill in the start URL, login steps and targets, run `node embed.mjs <spec>` (and again after every library update), then create the flow before the test that calls it (§4b, §6).
+**To push it from a spec** (§4), copy `flow-template.mjs` and `../scripts/autonomous-js.mjs` next to your specs, rename `z_app_init_javascript` to `z_<app code>_init_javascript`, fill in the start URL, login steps and targets, run `node embed.mjs <spec>` (and again after every library update), then create the flow before the test that calls it (§4b, §6).
 
 API, Verify wordings and measured findings: see `REFERENCE.md`.
 

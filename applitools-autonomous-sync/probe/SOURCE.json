@@ -1,9 +1,8 @@
 {
-  "repo": "applitools/autonomous-custom-actions",
-  "tag": "v1.0.2",
-  "libVersion": 25,
+  "tag": "v1.7.2",
+  "libVersion": 42,
   "files": {
-    "probe-lib.js": "86a469d46ba6d512cb080205f61937ff2049176373965f7fc68e6e4bc0ad00d0",
-    "REFERENCE.md": "91d78bf7340cedcaa8c7b4cf8055ca7bace2c9d5b0ae5057115e9a34be7f9515"
+    "probe-lib.js": "967135631654fa4cbc602c0026d328b2918cd72546c2164632112c0a808707b4",
+    "REFERENCE.md": "e44b21bbbe7718424acecbc883182cfed85e325baa318a33f34edef254357cc4"
   }
 }
